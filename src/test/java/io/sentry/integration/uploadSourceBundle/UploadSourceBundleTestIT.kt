@@ -125,7 +125,7 @@ class UploadSourceBundleTestIT {
     fun `uploads source bundle when project path and cli path contain whitespaces`() {
         val cliPath = SentryCliProvider.getCliPath(MavenProject(), null)
         val baseDir = setupProject(baseDir = "base with spaces")
-        val cliPathWithSpaces = Files.copy(Path(cliPath), Path(baseDir.absolutePath, "sentry-cli"))
+        val cliPathWithSpaces = Files.copy(Path(cliPath), Path(baseDir.absolutePath, "sentry"))
         cliPathWithSpaces.toFile().setExecutable(true)
 
         val path = getPOM(baseDir, sentryCliPath = cliPathWithSpaces.absolutePathString())
