@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Breaking Changes
+
+- Use Sentry CLI v4 and download it on demand instead of bundling sentry-cli v3 ([#306](https://github.com/getsentry/sentry-maven-plugin/pull/306))
+    - The plugin jar shrinks from about 43 MB to about 100 KB. The first build that uploads a source bundle downloads the CLI for its host (about 30 MB) from `downloads.sentry-cdn.com`, checks its SHA-256, and caches it in the local Maven repository under `io/sentry/sentry-cli/<version>/`
+    - Offline or locked-down builds need `<sentryCliExecutablePath>` (or `cli.executable` in `sentry.properties`) pointing at a Sentry CLI v4 binary. A v3 `sentry-cli` there makes the upload fail with a message saying so. Sentry CLI v4 also refuses to run when its file is named `sentry-cli`
+    - 32-bit and other hosts without a v4 build run `sentry` from the `PATH`. Alpine and other musl hosts get the musl build
+    - `<org>`, `<project>`, `<url>` and `<authToken>` keep working. They are passed to the CLI as `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_URL` and `SENTRY_AUTH_TOKEN`, and a configured `<authToken>` wins over a login stored by `sentry auth login`
+    - Sentry CLI v4 does not read `SENTRY_PROPERTIES` files, and reads only `org`, `project`, `url` and `token` from `.sentryclirc`. The plugin warns when `SENTRY_PROPERTIES` is set
+    - The upload now fails when the CLI does not find the source bundle it should upload, instead of uploading nothing
+
 ## 0.13.0
 
 ### Dependencies

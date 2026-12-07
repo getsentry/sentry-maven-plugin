@@ -24,13 +24,12 @@
                 <configuration>
                     <!-- for showing debug output -->
                     <debug>false</debug>
-                    <!-- for showing output of sentry-cli -->
+                    <!-- for showing output of the Sentry CLI -->
                     <debugSentryCli>true</debugSentryCli>
 
-                    <!-- download the latest sentry-cli and provide path to it here -->
-                    <!-- download it here: https://github.com/getsentry/sentry-cli/releases -->
-                    <!-- minimum required version is 2.17.3 -->
-<!--                    <sentryCliExecutablePath>/Users/adinauer/repos/sentry-cli/target/debug/sentry-cli</sentryCliExecutablePath>-->
+                    <!-- the plugin downloads the Sentry CLI, to use another v4 binary provide its path here -->
+                    <!-- download it here: https://github.com/getsentry/toolkit/releases -->
+<!--                    <sentryCliExecutablePath>/path/to/sentry</sentryCliExecutablePath>-->
 
                     <org>sentry-sdks</org>
 
