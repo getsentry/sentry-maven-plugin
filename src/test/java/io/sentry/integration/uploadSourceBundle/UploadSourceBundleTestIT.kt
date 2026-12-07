@@ -82,8 +82,8 @@ class UploadSourceBundleTestIT {
             verifier.executeGoal("install")
         }
 
-        verifier.verifyTextInLog("error: API request failed")
-        verifier.verifyTextInLog("(Could not resolve host: unknown)")
+        verifier.verifyTextInLog("Failed to get chunk upload options: Network error")
+        verifier.verifyTextInLog("Unable to reach Sentry at http://unknown")
     }
 
     @Test
@@ -441,7 +441,7 @@ class UploadSourceBundleTestIT {
     }
 
     private fun getUploadedBundleIdFromLog(output: String): String? {
-        val uploadedIdRegex = """\w+":\{"state":"ok","missingChunks":\[],"uploaded_id":"(\w+-\w+-\w+-\w+-\w+)""".toRegex()
+        val uploadedIdRegex = """(\w+-\w+-\w+-\w+-\w+)\.zip\s+\[ok]""".toRegex()
         return uploadedIdRegex.find(output)?.groupValues?.get(1)
     }
 
