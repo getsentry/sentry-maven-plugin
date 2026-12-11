@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Dependencies
+
+- Bump Sentry SDK from v8.67.0 to v8.68.0 ([#308](https://github.com/getsentry/sentry-maven-plugin/pull/308))
+  - [changelog](https://github.com/getsentry/sentry-java/blob/main/CHANGELOG.md#8680)
+  - [diff](https://github.com/getsentry/sentry-java/compare/8.67.0...8.68.0)
+
 ## 0.13.0
 
 ### Dependencies
