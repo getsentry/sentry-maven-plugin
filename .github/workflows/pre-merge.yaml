@@ -26,6 +26,7 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
+          check-latest: true
 
       - name: Build the Release variant, run integration tests
         run:  |
