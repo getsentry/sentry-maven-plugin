@@ -14,7 +14,6 @@ import java.util.regex.Pattern;
 import org.apache.maven.Maven;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.project.MavenProject;
-import org.eclipse.aether.RepositorySystem;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
@@ -52,9 +51,7 @@ public class SentryTelemetryService {
   private SentryTelemetryService() {}
 
   public void start(
-      final @NotNull PluginConfig pluginConfig,
-      final @NotNull MavenProject mavenProject,
-      final @NotNull RepositorySystem repositorySystem) {
+      final @NotNull PluginConfig pluginConfig, final @NotNull MavenProject mavenProject) {
     try {
       if (started) {
         return;
@@ -64,16 +61,26 @@ public class SentryTelemetryService {
       if (pluginConfig.isSkipTelemetry()) {
         logger.info("Sentry telemetry has been disabled.");
       } else {
+        // Telemetry must not make every build, such as `mvn validate`, fetch the CLI.
+        final @Nullable String cliPath =
+            SentryCliProvider.getCliPathIfAvailable(
+                mavenProject, pluginConfig.getSentryCliExecutablePath());
+        if (cliPath == null) {
+          logger.info(
+              "Sentry telemetry is off for this build, because the Sentry CLI is not resolved"
+                  + " yet.");
+          return;
+        }
         final @NotNull SentryCliRunner cliRunner =
             new SentryCliRunner(
                 pluginConfig.isDebugSentryCli(),
-                pluginConfig.getSentryCliExecutablePath(),
+                cliPath,
                 pluginConfig.getOrg(),
                 pluginConfig.getProject(),
                 pluginConfig.getUrl(),
                 pluginConfig.getAuthToken(),
                 mavenProject,
-                repositorySystem);
+                false);
         final @Nullable InfoOutput infoOutput = determineSentryCliInfo(cliRunner);
 
         if (infoOutput != null && !infoOutput.isSaas) {

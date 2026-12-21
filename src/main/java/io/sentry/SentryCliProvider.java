@@ -41,15 +41,9 @@ public class SentryCliProvider {
       final @Nullable String cliPathParameter,
       final @NotNull RepositorySystem repositorySystem)
       throws IOException {
-    if (cliPathParameter != null && !cliPathParameter.isEmpty()) {
-      return cliPathParameter;
-    }
-
-    final @Nullable String pathFromProperties = searchCliInPropertiesFile(mavenProject);
-
-    if (pathFromProperties != null && !pathFromProperties.isEmpty()) {
-      logger.info("Cli found in sentry properties, using " + pathFromProperties);
-      return pathFromProperties;
+    final @Nullable String configuredPath = getConfiguredCliPath(mavenProject, cliPathParameter);
+    if (configuredPath != null) {
+      return configuredPath;
     }
 
     final @Nullable String classifier = getClassifier();
@@ -63,6 +57,53 @@ public class SentryCliProvider {
     }
 
     return resolveCli(mavenProject, repositorySystem, classifier).getAbsolutePath();
+  }
+
+  /**
+   * Like {@link #getCliPath}, but never resolves the CLI: returns {@code null} unless a path is
+   * configured or an earlier build already resolved the CLI into the local repository.
+   */
+  public static @Nullable String getCliPathIfAvailable(
+      final @NotNull MavenProject mavenProject, final @Nullable String cliPathParameter) {
+    final @Nullable String configuredPath = getConfiguredCliPath(mavenProject, cliPathParameter);
+    if (configuredPath != null) {
+      return configuredPath;
+    }
+
+    final @Nullable String classifier = getClassifier();
+    if (classifier == null) {
+      return null;
+    }
+    try {
+      final @NotNull String version = loadCliProperties().getProperty("version");
+      final @NotNull RepositorySystemSession session = repositorySession(mavenProject);
+      final @NotNull File archive =
+          new File(
+              session.getLocalRepository().getBasedir(),
+              session
+                  .getLocalRepositoryManager()
+                  .getPathForLocalArtifact(cliArtifact(version, classifier)));
+      final @NotNull File cli = unpackedCli(archive, version, classifier);
+      return cli.isFile() ? cli.getAbsolutePath() : null;
+    } catch (IOException e) {
+      logger.debug("Could not look for the Sentry CLI in the local repository", e);
+      return null;
+    }
+  }
+
+  private static @Nullable String getConfiguredCliPath(
+      final @NotNull MavenProject mavenProject, final @Nullable String cliPathParameter) {
+    if (cliPathParameter != null && !cliPathParameter.isEmpty()) {
+      return cliPathParameter;
+    }
+
+    final @Nullable String pathFromProperties = searchCliInPropertiesFile(mavenProject);
+
+    if (pathFromProperties != null && !pathFromProperties.isEmpty()) {
+      logger.info("Cli found in sentry properties, using " + pathFromProperties);
+      return pathFromProperties;
+    }
+    return null;
   }
 
   private static @Nullable String searchCliInPropertiesFile(
@@ -138,32 +179,18 @@ public class SentryCliProvider {
       final @NotNull RepositorySystem repositorySystem,
       final @NotNull String classifier)
       throws IOException {
-    final @NotNull Properties cliProperties = new Properties();
-    try (final @Nullable InputStream inputStream =
-            SentryCliProvider.class.getResourceAsStream("/sentry-cli.properties")) {
-      if (inputStream == null) {
-        throw new IOException("sentry-cli.properties is missing from the plugin");
-      }
-      cliProperties.load(inputStream);
-    }
+    final @NotNull Properties cliProperties = loadCliProperties();
     final @NotNull String version = cliProperties.getProperty("version");
     final @Nullable String expectedSha256 = cliProperties.getProperty(classifier);
     if (expectedSha256 == null) {
       throw new IOException("No pinned SHA-256 for the " + classifier + " Sentry CLI");
     }
 
-    final @Nullable ProjectBuildingRequest buildingRequest =
-        mavenProject.getProjectBuildingRequest();
-    final @Nullable RepositorySystemSession session =
-        buildingRequest == null ? null : buildingRequest.getRepositorySession();
-    if (session == null) {
-      throw new IOException("No Maven repository session to resolve the Sentry CLI with");
-    }
+    final @NotNull RepositorySystemSession session = repositorySession(mavenProject);
     final @NotNull List<RemoteRepository> repositories =
         repositorySystem.newResolutionRepositories(
             session, mavenProject.getRemotePluginRepositories());
-    final @NotNull DefaultArtifact artifact =
-        new DefaultArtifact("io.sentry", "sentry-cli", classifier, "gz", version);
+    final @NotNull DefaultArtifact artifact = cliArtifact(version, classifier);
     final @NotNull File archive;
     try {
       archive =
@@ -175,14 +202,7 @@ public class SentryCliProvider {
       throw new IOException("Failed to resolve " + artifact, e);
     }
 
-    final @NotNull File cli =
-        new File(
-            archive.getParentFile(),
-            "sentry-"
-                + version
-                + "-"
-                + classifier
-                + (classifier.startsWith("windows") ? ".exe" : ""));
+    final @NotNull File cli = unpackedCli(archive, version, classifier);
     if (cli.isFile()) {
       return cli;
     }
@@ -213,6 +233,45 @@ public class SentryCliProvider {
       Files.deleteIfExists(tempFile);
     }
     return cli;
+  }
+
+  private static @NotNull Properties loadCliProperties() throws IOException {
+    final @NotNull Properties cliProperties = new Properties();
+    try (final @Nullable InputStream inputStream =
+            SentryCliProvider.class.getResourceAsStream("/sentry-cli.properties")) {
+      if (inputStream == null) {
+        throw new IOException("sentry-cli.properties is missing from the plugin");
+      }
+      cliProperties.load(inputStream);
+    }
+    return cliProperties;
+  }
+
+  private static @NotNull RepositorySystemSession repositorySession(
+      final @NotNull MavenProject mavenProject) throws IOException {
+    final @Nullable ProjectBuildingRequest buildingRequest =
+        mavenProject.getProjectBuildingRequest();
+    final @Nullable RepositorySystemSession session =
+        buildingRequest == null ? null : buildingRequest.getRepositorySession();
+    if (session == null) {
+      throw new IOException("No Maven repository session to resolve the Sentry CLI with");
+    }
+    return session;
+  }
+
+  private static @NotNull DefaultArtifact cliArtifact(
+      final @NotNull String version, final @NotNull String classifier) {
+    return new DefaultArtifact("io.sentry", "sentry-cli", classifier, "gz", version);
+  }
+
+  /** The CLI unpacked next to its artifact, so it shares the artifact's place in the repository. */
+  private static @NotNull File unpackedCli(
+      final @NotNull File archive,
+      final @NotNull String version,
+      final @NotNull String classifier) {
+    return new File(
+        archive.getParentFile(),
+        "sentry-" + version + "-" + classifier + (classifier.startsWith("windows") ? ".exe" : ""));
   }
 
   /** Writes the gunzipped {@code archive} to {@code target} and returns its SHA-256. */

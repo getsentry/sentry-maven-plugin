@@ -42,6 +42,7 @@ class UploadSourceBundleTestIT {
         extraSourceContextDirs: List<String> = emptyList(),
         sentryUrl: String? = null,
         authToken: String = "&lt;token&gt;",
+        skipTelemetry: Boolean = true,
     ): String {
         val pomContent =
             basePom(
@@ -54,6 +55,7 @@ class UploadSourceBundleTestIT {
                 extraSourceContextDirs,
                 sentryUrl,
                 authToken,
+                skipTelemetry,
             )
 
         Files.write(Path("${baseDir.absolutePath}/pom.xml"), pomContent.toByteArray(), StandardOpenOption.CREATE)
@@ -204,6 +206,32 @@ class UploadSourceBundleTestIT {
                 .filter { it.isFile && it.readBytes().toString(Charsets.ISO_8859_1).contains(authToken) }
                 .toList()
         assertTrue(filesContainingToken.isEmpty(), "Auth token must not be written to build output: $filesContainingToken")
+
+        verifier.resetStreams()
+    }
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS, disabledReason = "Uses a POSIX shell script as the Sentry CLI")
+    fun `telemetry runs the configured CLI instead of resolving one`() {
+        val baseDir = setupProject()
+        val argsFile = File(file, "cli-args.txt")
+        val cli = File(file, "sentry")
+        cli.writeText(
+            """
+            |#!/bin/sh
+            |printf '%s\n' "${'$'}*" >> '${argsFile.absolutePath}'
+            |printf '%s\n' '{"config": {"url": "http://127.0.0.1:8000", "org": null}}'
+            """.trimMargin(),
+        )
+        cli.setExecutable(true)
+
+        val path = getPOM(baseDir, skipSourceBundle = true, skipTelemetry = false, sentryCliPath = cli.absolutePath)
+        val verifier = Verifier(path)
+        verifier.isAutoclean = false
+        verifier.executeGoal("validate")
+
+        verifier.verifyTextInLog("Sentry telemetry has been disabled because this build is running against a self hosted instance.")
+        assertEquals(listOf("info --config-status-json"), argsFile.readLines())
 
         verifier.resetStreams()
     }

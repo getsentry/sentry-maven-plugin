@@ -11,6 +11,9 @@
     - `<org>`, `<project>`, `<url>` and `<authToken>` keep working. They are passed to the CLI as `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_URL` and `SENTRY_AUTH_TOKEN`, and a configured `<authToken>` wins over a login stored by `sentry auth login`
     - Sentry CLI v4 does not read `SENTRY_PROPERTIES` files, and reads only `org`, `project`, `url` and `token` from `.sentryclirc`. The plugin warns when `SENTRY_PROPERTIES` is set
     - The upload now fails when the CLI does not find the source bundle it should upload, instead of uploading nothing
+    - Only the source bundle upload resolves the CLI. Build telemetry uses the CLI only when it is configured or already resolved, and is off for the build otherwise
+    - `<ignoreSourceBundleUploadFailure>` also covers a CLI that can't be resolved, and skips the source bundle with a warning
+    - `<skipTelemetry>` also turns off the Sentry CLI's own telemetry (`SENTRY_CLI_NO_TELEMETRY`)
 
 ## 0.14.0
 

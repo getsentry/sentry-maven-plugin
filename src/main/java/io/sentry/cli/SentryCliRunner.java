@@ -1,7 +1,5 @@
 package io.sentry.cli;
 
-import static io.sentry.SentryCliProvider.getCliPath;
-
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -12,7 +10,6 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.project.MavenProject;
-import org.eclipse.aether.RepositorySystem;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
@@ -25,31 +22,31 @@ public class SentryCliRunner {
   private static final @NotNull AtomicBoolean warnedAboutSentryProperties = new AtomicBoolean();
 
   private final boolean debugSentryCli;
-  private final @Nullable String sentryCliExecutablePath;
+  private final @NotNull String cliPath;
   private final @Nullable String org;
   private final @Nullable String project;
   private final @Nullable String url;
   private final @Nullable String authToken;
   private final @NotNull MavenProject mavenProject;
-  private final @NotNull RepositorySystem repositorySystem;
+  private final boolean skipTelemetry;
 
   public SentryCliRunner(
       final boolean debugSentryCli,
-      final @Nullable String sentryCliExecutablePath,
+      final @NotNull String cliPath,
       final @Nullable String org,
       final @Nullable String project,
       final @Nullable String url,
       final @Nullable String authToken,
       final @NotNull MavenProject mavenProject,
-      final @NotNull RepositorySystem repositorySystem) {
+      final boolean skipTelemetry) {
     this.debugSentryCli = debugSentryCli;
-    this.sentryCliExecutablePath = sentryCliExecutablePath;
+    this.cliPath = cliPath;
     this.org = org;
     this.project = project;
     this.url = url;
     this.authToken = authToken;
     this.mavenProject = mavenProject;
-    this.repositorySystem = repositorySystem;
+    this.skipTelemetry = skipTelemetry;
   }
 
   /**
@@ -72,21 +69,16 @@ public class SentryCliRunner {
     }
 
     final @NotNull List<String> command = new ArrayList<>();
-    try {
-      command.add(getCliPath(mavenProject, sentryCliExecutablePath, repositorySystem));
-    } catch (IOException e) {
-      logger.error("Error while attempting to resolve Sentry CLI: ", e);
-      throw new MojoExecutionException(
-          "Failed to resolve Sentry CLI. Set <sentryCliExecutablePath> to a Sentry CLI v4 binary"
-              + " to use it instead.",
-          e);
-    }
+    command.add(cliPath);
     command.addAll(args);
 
     final @NotNull ProcessBuilder processBuilder =
         new ProcessBuilder(command).directory(mavenProject.getBasedir()).redirectErrorStream(true);
     final @NotNull Map<String, String> environment = processBuilder.environment();
     environment.put("SENTRY_CLI_NO_UPDATE_CHECK", "1");
+    if (skipTelemetry) {
+      environment.put("SENTRY_CLI_NO_TELEMETRY", "1");
+    }
     if (org != null) {
       environment.put("SENTRY_ORG", org);
     }

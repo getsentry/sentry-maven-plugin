@@ -26,6 +26,8 @@ public class ConfigParser {
   private static final @NotNull String PROJECT_OPTION = "project";
   private static final @NotNull String URL_OPTION = "url";
   private static final @NotNull String AUTH_TOKEN_OPTION = "authToken";
+  private static final @NotNull String SENTRY_CLI_EXECUTABLE_PATH_OPTION =
+      "sentryCliExecutablePath";
   private static final @NotNull String ADDITIONAL_SOURCE_DIRS_FOR_SOURCE_CONTEXT =
       "additionalSourceDirsForSourceContext";
   private static final @NotNull String INSTALL_PROFILER_FLAG = "installProfiler";
@@ -90,6 +92,11 @@ public class ConfigParser {
           dom.getChild(AUTH_TOKEN_OPTION) == null
               ? null
               : dom.getChild(AUTH_TOKEN_OPTION).getValue());
+
+      pluginConfig.setSentryCliExecutablePath(
+          dom.getChild(SENTRY_CLI_EXECUTABLE_PATH_OPTION) == null
+              ? null
+              : dom.getChild(SENTRY_CLI_EXECUTABLE_PATH_OPTION).getValue());
 
       pluginConfig.setSkipValidateSdkDependencyVersions(
           dom.getChild(SKIP_VALIDATE_SDK_DEPENDENCY_VERSIONS_OPTION) != null

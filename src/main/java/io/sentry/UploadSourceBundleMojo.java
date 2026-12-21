@@ -86,6 +86,9 @@ public class UploadSourceBundleMojo extends AbstractMojo {
   @Parameter(defaultValue = DEFAULT_REPRODUCIBLE_BUNDLE_ID_STRING)
   private boolean reproducibleBundleId;
 
+  @Parameter(defaultValue = DEFAULT_SKIP_TELEMETRY_STRING)
+  private boolean skipTelemetry;
+
   @Override
   public void execute() throws MojoExecutionException {
     final @Nullable String sentrySkipSourceUpload = System.getenv("SENTRY_SKIP_SOURCE_UPLOAD");
@@ -94,18 +97,26 @@ public class UploadSourceBundleMojo extends AbstractMojo {
       return;
     }
 
+    final @NotNull String cliPath;
+    try {
+      cliPath =
+          SentryCliProvider.getCliPath(mavenProject, sentryCliExecutablePath, repositorySystem);
+    } catch (IOException e) {
+      if (ignoreSourceBundleUploadFailure) {
+        logger.warn("Failed to resolve the Sentry CLI, skipping the source bundle", e);
+        return;
+      }
+      throw new MojoExecutionException(
+          "Failed to resolve the Sentry CLI. Set <sentryCliExecutablePath> to a Sentry CLI v4"
+              + " binary to use it instead.",
+          e);
+    }
+
     final @NotNull File collectedSourcesTargetDir = new File(sentryBuildDir(), "collected-sources");
     final @NotNull File sourceBundleTargetDir = new File(sentryBuildDir(), "source-bundle");
     final @NotNull SentryCliRunner cliRunner =
         new SentryCliRunner(
-            debugSentryCli,
-            sentryCliExecutablePath,
-            org,
-            project,
-            url,
-            authToken,
-            mavenProject,
-            repositorySystem);
+            debugSentryCli, cliPath, org, project, url, authToken, mavenProject, skipTelemetry);
 
     collectSources(collectedSourcesTargetDir);
 
