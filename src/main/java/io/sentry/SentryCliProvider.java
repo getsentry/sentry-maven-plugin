@@ -12,6 +12,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Locale;
 import java.util.Properties;
+import java.util.Scanner;
 import java.util.zip.GZIPInputStream;
 import org.apache.maven.artifact.repository.ArtifactRepository;
 import org.apache.maven.project.MavenProject;
@@ -100,7 +101,7 @@ public class SentryCliProvider {
       return "sentry-darwin-" + arch;
     }
     if (osName.contains("linux")) {
-      return "sentry-linux-" + arch + (isMusl() ? "-musl" : "");
+      return "sentry-linux-" + arch + (isMusl(arch) ? "-musl" : "");
     }
     if (osName.contains("win")) {
       return "sentry-windows-" + arch + ".exe";
@@ -108,11 +109,26 @@ public class SentryCliProvider {
     return null;
   }
 
-  /** musl distributions such as Alpine ship their dynamic loader as /lib/ld-musl-*. */
-  private static boolean isMusl() {
-    final @Nullable String[] loaders =
-        new File("/lib").list((dir, name) -> name.startsWith("ld-musl-"));
-    return loaders != null && loaders.length > 0;
+  /**
+   * Same check as the CLI's own installer: {@code ldd --version} names the running libc. The musl
+   * loader alone is not enough, since glibc hosts with the musl package installed have it too.
+   */
+  private static boolean isMusl(final @NotNull String arch) {
+    try {
+      final Process ldd = new ProcessBuilder("ldd", "--version").redirectErrorStream(true).start();
+      final String output;
+      try (final Scanner scanner = new Scanner(ldd.getInputStream(), "UTF-8").useDelimiter("\\A")) {
+        output = scanner.hasNext() ? scanner.next() : "";
+      }
+      ldd.waitFor();
+      return output.toLowerCase(Locale.ROOT).contains("musl");
+    } catch (IOException e) {
+      // No ldd, so fall back to looking for the musl loader.
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    }
+    final String loaderArch = "x64".equals(arch) ? "x86_64" : "aarch64";
+    return new File("/lib/ld-musl-" + loaderArch + ".so.1").isFile();
   }
 
   private static @NotNull File localRepositoryDir(final @NotNull MavenProject mavenProject) {
