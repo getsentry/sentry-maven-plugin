@@ -7,6 +7,9 @@
 - Bump Sentry SDK from v8.67.0 to v8.69.0 ([#310](https://github.com/getsentry/sentry-maven-plugin/pull/310))
   - [changelog](https://github.com/getsentry/sentry-java/blob/main/CHANGELOG.md#8690)
   - [diff](https://github.com/getsentry/sentry-java/compare/8.67.0...8.69.0)
+- Bump CLI from v3.8.2 to v3.8.4 ([#307](https://github.com/getsentry/sentry-maven-plugin/pull/307))
+  - [changelog](https://github.com/getsentry/sentry-cli/blob/master/CHANGELOG.md#384)
+  - [diff](https://github.com/getsentry/sentry-cli/compare/3.8.2...3.8.4)
 
 ## 0.13.0
 
