@@ -61,13 +61,27 @@ public class SentryTelemetryService {
       if (pluginConfig.isSkipTelemetry()) {
         logger.info("Sentry telemetry has been disabled.");
       } else {
+        // Telemetry must not make every build, such as `mvn validate`, fetch the CLI.
+        final @Nullable String cliPath =
+            SentryCliProvider.getCliPathIfAvailable(
+                mavenProject, pluginConfig.getSentryCliExecutablePath());
+        if (cliPath == null) {
+          logger.info(
+              "Sentry telemetry is off for this build, because the Sentry CLI is not resolved"
+                  + " yet.");
+          return;
+        }
         final @NotNull SentryCliRunner cliRunner =
             new SentryCliRunner(
                 pluginConfig.isDebugSentryCli(),
-                pluginConfig.getSentryCliExecutablePath(),
+                cliPath,
+                pluginConfig.getOrg(),
+                pluginConfig.getProject(),
+                pluginConfig.getUrl(),
                 pluginConfig.getAuthToken(),
-                mavenProject);
-        final @Nullable InfoOutput infoOutput = determineSentryCliInfo(cliRunner, pluginConfig);
+                mavenProject,
+                false);
+        final @Nullable InfoOutput infoOutput = determineSentryCliInfo(cliRunner);
 
         if (infoOutput != null && !infoOutput.isSaas) {
           logger.info(
@@ -143,26 +157,19 @@ public class SentryTelemetryService {
     @Nullable String org;
   }
 
-  private @Nullable InfoOutput determineSentryCliInfo(
-      final @NotNull SentryCliRunner cliRunner, final @NotNull PluginConfig pluginConfig) {
+  private @Nullable InfoOutput determineSentryCliInfo(final @NotNull SentryCliRunner cliRunner) {
     List<String> command = new ArrayList<>();
 
-    final @Nullable String url = pluginConfig.getUrl();
-    if (url != null) {
-      command.add("--url");
-      command.add(url);
-    }
-
     command.add("info");
+    command.add("--config-status-json");
     try {
       final @Nullable String infoOutput = cliRunner.runSentryCli(command, false);
       if (infoOutput != null) {
         final InfoOutput info = new InfoOutput();
-        Pattern serverPattern = Pattern.compile("Sentry Server: .*sentry.io$", Pattern.MULTILINE);
+        Pattern serverPattern = Pattern.compile("\"url\"\\s*:\\s*\"[^\"]*sentry\\.io/?\"");
         info.isSaas = serverPattern.matcher(infoOutput).find();
 
-        final @NotNull Pattern orgRegex =
-            Pattern.compile("Default Organization: (.*)$", Pattern.MULTILINE);
+        final @NotNull Pattern orgRegex = Pattern.compile("\"org\"\\s*:\\s*\"([^\"]+)\"");
 
         final @NotNull Matcher matcher = orgRegex.matcher(infoOutput);
         if (matcher.find()) {
@@ -187,7 +194,7 @@ public class SentryTelemetryService {
 
       if (versionOutput != null) {
         final @NotNull Pattern versionRegex =
-            Pattern.compile("sentry-cli (.*)$", Pattern.MULTILINE);
+            Pattern.compile("^([0-9]+\\.[0-9]+\\.[0-9]+\\S*)$", Pattern.MULTILINE);
         final @NotNull Matcher matcher = versionRegex.matcher(versionOutput);
         if (matcher.find()) {
           return matcher.group(1);
@@ -261,23 +268,6 @@ public class SentryTelemetryService {
     }
     token.close();
     Sentry.close();
-  }
-
-  public @NotNull List<String> traceCli() {
-    final @NotNull List<String> args = new ArrayList<String>();
-    final @Nullable SentryTraceHeader traceparent = scopes.getTraceparent();
-    if (traceparent != null) {
-      args.add("--header");
-      args.add(traceparent.getName() + ":" + traceparent.getValue());
-    }
-
-    final @Nullable BaggageHeader baggage = scopes.getBaggage();
-    if (baggage != null) {
-      args.add("--header");
-      args.add(baggage.getName() + ":" + baggage.getValue());
-    }
-
-    return args;
   }
 
   public void addTag(final @NotNull String key, final @NotNull String value) {

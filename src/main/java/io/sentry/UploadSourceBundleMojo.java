@@ -19,6 +19,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.*;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import javax.inject.Inject;
 import org.apache.maven.execution.MavenSession;
 import org.apache.maven.model.Resource;
 import org.apache.maven.plugin.AbstractMojo;
@@ -27,6 +28,7 @@ import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
 import org.apache.maven.project.MavenProject;
+import org.eclipse.aether.RepositorySystem;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
@@ -67,6 +69,8 @@ public class UploadSourceBundleMojo extends AbstractMojo {
   @Parameter(defaultValue = "${session}", readonly = true)
   private @NotNull MavenSession mavenSession;
 
+  @Inject private @NotNull RepositorySystem repositorySystem;
+
   @Parameter(property = "additionalSourceDirsForSourceContext")
   private final @NotNull List<String> additionalSourceDirsForSourceContext = new ArrayList<>();
 
@@ -82,6 +86,9 @@ public class UploadSourceBundleMojo extends AbstractMojo {
   @Parameter(defaultValue = DEFAULT_REPRODUCIBLE_BUNDLE_ID_STRING)
   private boolean reproducibleBundleId;
 
+  @Parameter(defaultValue = DEFAULT_SKIP_TELEMETRY_STRING)
+  private boolean skipTelemetry;
+
   @Override
   public void execute() throws MojoExecutionException {
     final @Nullable String sentrySkipSourceUpload = System.getenv("SENTRY_SKIP_SOURCE_UPLOAD");
@@ -90,10 +97,26 @@ public class UploadSourceBundleMojo extends AbstractMojo {
       return;
     }
 
+    final @NotNull String cliPath;
+    try {
+      cliPath =
+          SentryCliProvider.getCliPath(mavenProject, sentryCliExecutablePath, repositorySystem);
+    } catch (IOException e) {
+      if (ignoreSourceBundleUploadFailure) {
+        logger.warn("Failed to resolve the Sentry CLI, skipping the source bundle", e);
+        return;
+      }
+      throw new MojoExecutionException(
+          "Failed to resolve the Sentry CLI. Set <sentryCliExecutablePath> to a Sentry CLI v4"
+              + " binary to use it instead.",
+          e);
+    }
+
     final @NotNull File collectedSourcesTargetDir = new File(sentryBuildDir(), "collected-sources");
     final @NotNull File sourceBundleTargetDir = new File(sentryBuildDir(), "source-bundle");
     final @NotNull SentryCliRunner cliRunner =
-        new SentryCliRunner(debugSentryCli, sentryCliExecutablePath, authToken, mavenProject);
+        new SentryCliRunner(
+            debugSentryCli, cliPath, org, project, url, authToken, mavenProject, skipTelemetry);
 
     collectSources(collectedSourcesTargetDir);
 
@@ -104,7 +127,7 @@ public class UploadSourceBundleMojo extends AbstractMojo {
 
     createDebugMetaPropertiesFile(bundleId);
     bundleSources(cliRunner, bundleId, collectedSourcesTargetDir, sourceBundleTargetDir);
-    uploadSourceBundle(cliRunner, sourceBundleTargetDir);
+    uploadSourceBundle(cliRunner, bundleId, sourceBundleTargetDir);
   }
 
   private void collectSources(final @NotNull File outputDir) throws MojoExecutionException {
@@ -434,25 +457,10 @@ public class UploadSourceBundleMojo extends AbstractMojo {
         bundleSourcesCommand.add("--log-level=debug");
       }
 
-      final @NotNull List<String> tracingArgs = SentryTelemetryService.getInstance().traceCli();
-      for (final @NotNull String tracingArg : tracingArgs) {
-        bundleSourcesCommand.add(tracingArg);
-      }
-
-      if (url != null) {
-        bundleSourcesCommand.add("--url=" + url);
-      }
-
-      bundleSourcesCommand.add("debug-files");
+      bundleSourcesCommand.add("debug-file");
       bundleSourcesCommand.add("bundle-jvm");
       bundleSourcesCommand.add("--output=" + sourceBundleTargetDir.getAbsolutePath());
       bundleSourcesCommand.add("--debug-id=" + bundleId);
-      if (org != null) {
-        bundleSourcesCommand.add("--org=" + org);
-      }
-      if (project != null) {
-        bundleSourcesCommand.add("--project=" + project);
-      }
       bundleSourcesCommand.add(collectedSourcesDir.getAbsolutePath());
 
       cliRunner.runSentryCli(bundleSourcesCommand, true);
@@ -465,7 +473,9 @@ public class UploadSourceBundleMojo extends AbstractMojo {
   }
 
   private void uploadSourceBundle(
-      final @NotNull SentryCliRunner cliRunner, final @NotNull File sourceBundleTargetDir)
+      final @NotNull SentryCliRunner cliRunner,
+      final @NotNull String bundleId,
+      final @NotNull File sourceBundleTargetDir)
       throws MojoExecutionException {
     final @Nullable ISpan span =
         SentryTelemetryService.getInstance().startTask("uploadSourceBundle");
@@ -476,24 +486,14 @@ public class UploadSourceBundleMojo extends AbstractMojo {
         command.add("--log-level=debug");
       }
 
-      final @NotNull List<String> tracingArgs = SentryTelemetryService.getInstance().traceCli();
-      for (final @NotNull String tracingArg : tracingArgs) {
-        command.add(tracingArg);
-      }
-
-      if (url != null) {
-        command.add("--url=" + url);
-      }
-
-      command.add("debug-files");
+      command.add("debug-file");
       command.add("upload");
       command.add("--type=jvm");
-      if (org != null) {
-        command.add("--org=" + org);
-      }
-      if (project != null) {
-        command.add("--project=" + project);
-      }
+      // v4 waits for server-side processing on CI by default, v3 did not.
+      command.add("--no-wait");
+      // Fails the upload when the CLI skips the bundle instead of uploading nothing.
+      command.add("--id=" + bundleId);
+      command.add("--require-all");
       command.add(sourceBundleTargetDir.getAbsolutePath());
 
       cliRunner.runSentryCli(command, true);

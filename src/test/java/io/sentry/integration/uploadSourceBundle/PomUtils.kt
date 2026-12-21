@@ -10,6 +10,7 @@ fun basePom(
     extraSourceContextDirs: List<String> = emptyList(),
     sentryUrl: String? = null,
     authToken: String = "&lt;token&gt;",
+    skipTelemetry: Boolean = true,
 ): String {
     val extraSourceRootsXml =
         if (extraSourceRoots.isEmpty()) {
@@ -94,7 +95,7 @@ fun basePom(
                             <skipSourceBundle>$skipSourceBundle</skipSourceBundle>
                             <ignoreSourceBundleUploadFailure>$ignoreSourceBundleUploadFailure</ignoreSourceBundleUploadFailure>
                             <reproducibleBundleId>$reproducibleBundleId</reproducibleBundleId>
-                            <skipTelemetry>true</skipTelemetry>
+                            <skipTelemetry>$skipTelemetry</skipTelemetry>
                             <org>sentry-sdks</org>
                             <project>sentry-maven</project>
                             <authToken>$authToken</authToken>
