@@ -19,6 +19,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.*;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import javax.inject.Inject;
 import org.apache.maven.execution.MavenSession;
 import org.apache.maven.model.Resource;
 import org.apache.maven.plugin.AbstractMojo;
@@ -27,6 +28,7 @@ import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
 import org.apache.maven.project.MavenProject;
+import org.eclipse.aether.RepositorySystem;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
@@ -67,6 +69,8 @@ public class UploadSourceBundleMojo extends AbstractMojo {
   @Parameter(defaultValue = "${session}", readonly = true)
   private @NotNull MavenSession mavenSession;
 
+  @Inject private @NotNull RepositorySystem repositorySystem;
+
   @Parameter(property = "additionalSourceDirsForSourceContext")
   private final @NotNull List<String> additionalSourceDirsForSourceContext = new ArrayList<>();
 
@@ -94,7 +98,14 @@ public class UploadSourceBundleMojo extends AbstractMojo {
     final @NotNull File sourceBundleTargetDir = new File(sentryBuildDir(), "source-bundle");
     final @NotNull SentryCliRunner cliRunner =
         new SentryCliRunner(
-            debugSentryCli, sentryCliExecutablePath, org, project, url, authToken, mavenProject);
+            debugSentryCli,
+            sentryCliExecutablePath,
+            org,
+            project,
+            url,
+            authToken,
+            mavenProject,
+            repositorySystem);
 
     collectSources(collectedSourcesTargetDir);
 
@@ -435,7 +446,7 @@ public class UploadSourceBundleMojo extends AbstractMojo {
         bundleSourcesCommand.add("--log-level=debug");
       }
 
-      bundleSourcesCommand.add("debug-files");
+      bundleSourcesCommand.add("debug-file");
       bundleSourcesCommand.add("bundle-jvm");
       bundleSourcesCommand.add("--output=" + sourceBundleTargetDir.getAbsolutePath());
       bundleSourcesCommand.add("--debug-id=" + bundleId);
@@ -464,7 +475,7 @@ public class UploadSourceBundleMojo extends AbstractMojo {
         command.add("--log-level=debug");
       }
 
-      command.add("debug-files");
+      command.add("debug-file");
       command.add("upload");
       command.add("--type=jvm");
       // v4 waits for server-side processing on CI by default, v3 did not.

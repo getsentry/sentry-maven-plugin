@@ -27,7 +27,7 @@
                     <!-- for showing output of the Sentry CLI -->
                     <debugSentryCli>true</debugSentryCli>
 
-                    <!-- the plugin downloads the Sentry CLI, to use another v4 binary provide its path here -->
+                    <!-- the plugin resolves the Sentry CLI as io.sentry:sentry-cli, to use another v4 binary provide its path here -->
                     <!-- download it here: https://github.com/getsentry/toolkit/releases -->
 <!--                    <sentryCliExecutablePath>/path/to/sentry</sentryCliExecutablePath>-->
 

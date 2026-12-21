@@ -4,7 +4,6 @@ import io.sentry.SentryCliProvider
 import io.sentry.integration.installMavenWrapper
 import org.apache.maven.it.VerificationException
 import org.apache.maven.it.Verifier
-import org.apache.maven.project.MavenProject
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.DisabledOnOs
 import org.junit.jupiter.api.condition.EnabledOnOs
@@ -13,10 +12,13 @@ import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
+import java.net.URL
 import java.nio.charset.Charset
 import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 import java.util.Properties
+import java.util.zip.GZIPInputStream
 import kotlin.io.path.Path
 import kotlin.io.path.absolutePathString
 import kotlin.test.assertEquals
@@ -123,7 +125,7 @@ class UploadSourceBundleTestIT {
     @Test
     @Throws(VerificationException::class, IOException::class)
     fun `uploads source bundle when project path and cli path contain whitespaces`() {
-        val cliPath = SentryCliProvider.getCliPath(MavenProject(), null)
+        val cliPath = sentryCliPath()
         val baseDir = setupProject(baseDir = "base with spaces")
         val cliPathWithSpaces = Files.copy(Path(cliPath), Path(baseDir.absolutePath, "sentry"))
         cliPathWithSpaces.toFile().setExecutable(true)
@@ -169,7 +171,7 @@ class UploadSourceBundleTestIT {
     @DisabledOnOs(OS.WINDOWS, disabledReason = "Uses a POSIX shell wrapper around sentry-cli")
     fun `passes auth token to sentry-cli via environment without exposing it in argv or build output`() {
         val authToken = "test-auth-token-not-in-argv"
-        val cliPath = SentryCliProvider.getCliPath(MavenProject(), null)
+        val cliPath = sentryCliPath()
         val baseDir = setupProject()
         val argsFile = File(file, "cli-args.txt")
         val envFile = File(file, "cli-env.txt")
@@ -208,7 +210,7 @@ class UploadSourceBundleTestIT {
 
     @Test
     fun `does not fail build when base directory is empty`() {
-        val cliPath = SentryCliProvider.getCliPath(MavenProject(), null)
+        val cliPath = sentryCliPath()
         val baseDir = setupEmptyProject()
 
         val path = getPOM(baseDir, sentryCliPath = cliPath)
@@ -388,6 +390,25 @@ class UploadSourceBundleTestIT {
                 .start()
         val output = process.inputStream.bufferedReader().readText()
         assertEquals(0, process.waitFor(), "mklink /J failed: $output")
+    }
+
+    /** The CLI that the plugin resolves for this host, fetched once from Maven Central. */
+    private fun sentryCliPath(): String {
+        val properties = Properties()
+        SentryCliProvider::class.java.getResourceAsStream("/sentry-cli.properties")!!.use { properties.load(it) }
+        val version = properties.getProperty("version")
+        val classifier = SentryCliProvider.getClassifier()!!
+        val suffix = if (classifier.startsWith("windows")) ".exe" else ""
+        val cli = File("target/it-sentry-cli/sentry-$version-$classifier$suffix")
+        if (!cli.isFile) {
+            cli.parentFile.mkdirs()
+            val url = URL("https://repo1.maven.org/maven2/io/sentry/sentry-cli/$version/sentry-cli-$version-$classifier.gz")
+            val download = File(cli.path + ".tmp")
+            GZIPInputStream(url.openStream()).use { Files.copy(it, download.toPath(), StandardCopyOption.REPLACE_EXISTING) }
+            download.setExecutable(true)
+            Files.move(download.toPath(), cli.toPath(), StandardCopyOption.ATOMIC_MOVE)
+        }
+        return cli.absolutePath
     }
 
     private fun setupEmptyProject(): File = setupProject(subdirectories = emptyList())

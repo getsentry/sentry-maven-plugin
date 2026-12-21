@@ -14,6 +14,7 @@ import java.util.regex.Pattern;
 import org.apache.maven.Maven;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.project.MavenProject;
+import org.eclipse.aether.RepositorySystem;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
@@ -51,7 +52,9 @@ public class SentryTelemetryService {
   private SentryTelemetryService() {}
 
   public void start(
-      final @NotNull PluginConfig pluginConfig, final @NotNull MavenProject mavenProject) {
+      final @NotNull PluginConfig pluginConfig,
+      final @NotNull MavenProject mavenProject,
+      final @NotNull RepositorySystem repositorySystem) {
     try {
       if (started) {
         return;
@@ -69,7 +72,8 @@ public class SentryTelemetryService {
                 pluginConfig.getProject(),
                 pluginConfig.getUrl(),
                 pluginConfig.getAuthToken(),
-                mavenProject);
+                mavenProject,
+                repositorySystem);
         final @Nullable InfoOutput infoOutput = determineSentryCliInfo(cliRunner);
 
         if (infoOutput != null && !infoOutput.isSaas) {

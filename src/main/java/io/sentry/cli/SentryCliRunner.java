@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.project.MavenProject;
+import org.eclipse.aether.RepositorySystem;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
@@ -30,6 +31,7 @@ public class SentryCliRunner {
   private final @Nullable String url;
   private final @Nullable String authToken;
   private final @NotNull MavenProject mavenProject;
+  private final @NotNull RepositorySystem repositorySystem;
 
   public SentryCliRunner(
       final boolean debugSentryCli,
@@ -38,7 +40,8 @@ public class SentryCliRunner {
       final @Nullable String project,
       final @Nullable String url,
       final @Nullable String authToken,
-      final @NotNull MavenProject mavenProject) {
+      final @NotNull MavenProject mavenProject,
+      final @NotNull RepositorySystem repositorySystem) {
     this.debugSentryCli = debugSentryCli;
     this.sentryCliExecutablePath = sentryCliExecutablePath;
     this.org = org;
@@ -46,6 +49,7 @@ public class SentryCliRunner {
     this.url = url;
     this.authToken = authToken;
     this.mavenProject = mavenProject;
+    this.repositorySystem = repositorySystem;
   }
 
   /**
@@ -69,11 +73,11 @@ public class SentryCliRunner {
 
     final @NotNull List<String> command = new ArrayList<>();
     try {
-      command.add(getCliPath(mavenProject, sentryCliExecutablePath));
+      command.add(getCliPath(mavenProject, sentryCliExecutablePath, repositorySystem));
     } catch (IOException e) {
-      logger.error("Error while attempting to download Sentry CLI: ", e);
+      logger.error("Error while attempting to resolve Sentry CLI: ", e);
       throw new MojoExecutionException(
-          "Failed to download Sentry CLI. Set <sentryCliExecutablePath> to a Sentry CLI v4 binary"
+          "Failed to resolve Sentry CLI. Set <sentryCliExecutablePath> to a Sentry CLI v4 binary"
               + " to use it instead.",
           e);
     }

@@ -1,8 +1,6 @@
 package io.sentry;
 
 import java.io.*;
-import java.net.HttpURLConnection;
-import java.net.URL;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -10,34 +8,38 @@ import java.nio.file.StandardCopyOption;
 import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.List;
 import java.util.Locale;
 import java.util.Properties;
 import java.util.Scanner;
 import java.util.zip.GZIPInputStream;
-import org.apache.maven.artifact.repository.ArtifactRepository;
 import org.apache.maven.project.MavenProject;
 import org.apache.maven.project.ProjectBuildingRequest;
+import org.eclipse.aether.RepositorySystem;
+import org.eclipse.aether.RepositorySystemSession;
+import org.eclipse.aether.artifact.DefaultArtifact;
+import org.eclipse.aether.repository.RemoteRepository;
+import org.eclipse.aether.resolution.ArtifactRequest;
+import org.eclipse.aether.resolution.ArtifactResolutionException;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Finds the Sentry CLI to run. Unless a path is configured, the CLI for the host is downloaded
- * once, checked against the SHA-256 pinned in {@code sentry-cli.properties}, and cached in the
- * local Maven repository.
+ * Finds the Sentry CLI to run. Unless a path is configured, the CLI for the host is resolved as
+ * {@code io.sentry:sentry-cli} from the plugin repositories, so mirrors, proxies and offline mode
+ * in {@code settings.xml} apply. It is checked against the SHA-256 pinned in {@code
+ * sentry-cli.properties} and unpacked next to the artifact in the local repository.
  */
 public class SentryCliProvider {
 
   private static final @NotNull Logger logger = LoggerFactory.getLogger(SentryCliProvider.class);
 
-  private static final @NotNull String DOWNLOAD_BASE_URL =
-      "https://downloads.sentry-cdn.com/sentry-cli/";
-  private static final int CONNECT_TIMEOUT_MS = 30_000;
-  private static final int READ_TIMEOUT_MS = 60_000;
-
   public static @NotNull String getCliPath(
-      final @NotNull MavenProject mavenProject, final @Nullable String cliPathParameter)
+      final @NotNull MavenProject mavenProject,
+      final @Nullable String cliPathParameter,
+      final @NotNull RepositorySystem repositorySystem)
       throws IOException {
     if (cliPathParameter != null && !cliPathParameter.isEmpty()) {
       return cliPathParameter;
@@ -50,8 +52,8 @@ public class SentryCliProvider {
       return pathFromProperties;
     }
 
-    final @Nullable String assetName = getAssetName();
-    if (assetName == null) {
+    final @Nullable String classifier = getClassifier();
+    if (classifier == null) {
       logger.warn(
           "Sentry CLI v4 has no build for {} {}, running `sentry` from the PATH. Set"
               + " <sentryCliExecutablePath> to use another Sentry CLI v4 binary.",
@@ -60,7 +62,7 @@ public class SentryCliProvider {
       return "sentry";
     }
 
-    return downloadCli(localRepositoryDir(mavenProject), assetName).getAbsolutePath();
+    return resolveCli(mavenProject, repositorySystem, classifier).getAbsolutePath();
   }
 
   private static @Nullable String searchCliInPropertiesFile(
@@ -83,28 +85,28 @@ public class SentryCliProvider {
     }
   }
 
-  /** The release asset name of the CLI for this host, such as {@code sentry-linux-x64}. */
-  private static @Nullable String getAssetName() {
+  /** The Maven classifier of the CLI for this host, such as {@code linux-x86_64}. */
+  public static @Nullable String getClassifier() {
     final @NotNull String osName = System.getProperty("os.name").toLowerCase(Locale.ROOT);
     final @NotNull String osArch = System.getProperty("os.arch").toLowerCase(Locale.ROOT);
 
     final @NotNull String arch;
     if (osArch.equals("amd64") || osArch.equals("x86_64")) {
-      arch = "x64";
+      arch = "x86_64";
     } else if (osArch.equals("aarch64") || osArch.equals("arm64")) {
-      arch = "arm64";
+      arch = "aarch_64";
     } else {
       return null;
     }
 
     if (osName.contains("mac")) {
-      return "sentry-darwin-" + arch;
+      return "osx-" + arch;
     }
     if (osName.contains("linux")) {
-      return "sentry-linux-" + arch + (isMusl(arch) ? "-musl" : "");
+      return "linux-" + arch + (isMusl(arch) ? "-musl" : "");
     }
     if (osName.contains("win")) {
-      return "sentry-windows-" + arch + ".exe";
+      return "windows-" + arch;
     }
     return null;
   }
@@ -127,22 +129,15 @@ public class SentryCliProvider {
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
     }
-    final String loaderArch = "x64".equals(arch) ? "x86_64" : "aarch64";
+    final String loaderArch = "x86_64".equals(arch) ? "x86_64" : "aarch64";
     return new File("/lib/ld-musl-" + loaderArch + ".so.1").isFile();
   }
 
-  private static @NotNull File localRepositoryDir(final @NotNull MavenProject mavenProject) {
-    final @Nullable ProjectBuildingRequest request = mavenProject.getProjectBuildingRequest();
-    final @Nullable ArtifactRepository localRepository =
-        request == null ? null : request.getLocalRepository();
-    if (localRepository != null) {
-      return new File(localRepository.getBasedir());
-    }
-    return new File(System.getProperty("user.home"), ".m2/repository");
-  }
-
-  private static synchronized @NotNull File downloadCli(
-      final @NotNull File localRepositoryDir, final @NotNull String assetName) throws IOException {
+  private static synchronized @NotNull File resolveCli(
+      final @NotNull MavenProject mavenProject,
+      final @NotNull RepositorySystem repositorySystem,
+      final @NotNull String classifier)
+      throws IOException {
     final @NotNull Properties cliProperties = new Properties();
     try (final @Nullable InputStream inputStream =
             SentryCliProvider.class.getResourceAsStream("/sentry-cli.properties")) {
@@ -152,34 +147,59 @@ public class SentryCliProvider {
       cliProperties.load(inputStream);
     }
     final @NotNull String version = cliProperties.getProperty("version");
-    final @NotNull String downloadName = assetName + ".gz";
-    final @Nullable String expectedSha256 = cliProperties.getProperty(downloadName);
+    final @Nullable String expectedSha256 = cliProperties.getProperty(classifier);
     if (expectedSha256 == null) {
-      throw new IOException("No pinned SHA-256 for " + downloadName);
+      throw new IOException("No pinned SHA-256 for the " + classifier + " Sentry CLI");
     }
 
-    final @NotNull File cacheDir = new File(localRepositoryDir, "io/sentry/sentry-cli/" + version);
-    final @NotNull File cli = new File(cacheDir, assetName);
+    final @Nullable ProjectBuildingRequest buildingRequest =
+        mavenProject.getProjectBuildingRequest();
+    final @Nullable RepositorySystemSession session =
+        buildingRequest == null ? null : buildingRequest.getRepositorySession();
+    if (session == null) {
+      throw new IOException("No Maven repository session to resolve the Sentry CLI with");
+    }
+    final @NotNull List<RemoteRepository> repositories =
+        repositorySystem.newResolutionRepositories(
+            session, mavenProject.getRemotePluginRepositories());
+    final @NotNull DefaultArtifact artifact =
+        new DefaultArtifact("io.sentry", "sentry-cli", classifier, "gz", version);
+    final @NotNull File archive;
+    try {
+      archive =
+          repositorySystem
+              .resolveArtifact(session, new ArtifactRequest(artifact, repositories, null))
+              .getArtifact()
+              .getFile();
+    } catch (ArtifactResolutionException e) {
+      throw new IOException("Failed to resolve " + artifact, e);
+    }
+
+    final @NotNull File cli =
+        new File(
+            archive.getParentFile(),
+            "sentry-"
+                + version
+                + "-"
+                + classifier
+                + (classifier.startsWith("windows") ? ".exe" : ""));
     if (cli.isFile()) {
       return cli;
     }
 
-    Files.createDirectories(cacheDir.toPath());
-    final @NotNull URL url = new URL(DOWNLOAD_BASE_URL + version + "/" + downloadName);
-    logger.info("Downloading Sentry CLI {} from {} to {}", version, url, cli);
-
-    final @NotNull Path tempFile = Files.createTempFile(cacheDir.toPath(), assetName, ".tmp");
+    final @NotNull Path tempFile =
+        Files.createTempFile(archive.getParentFile().toPath(), cli.getName(), ".tmp");
     try {
-      final @NotNull String actualSha256 = downloadAndUnzip(url, tempFile);
+      final @NotNull String actualSha256 = unzip(archive, tempFile);
       if (!actualSha256.equalsIgnoreCase(expectedSha256)) {
         throw new IOException(
             "SHA-256 of "
-                + url
+                + archive
                 + " is "
                 + actualSha256
                 + ", expected "
                 + expectedSha256
-                + ". Not using the download.");
+                + ". Not using it.");
       }
       if (!tempFile.toFile().setExecutable(true)) {
         throw new IOException("Failed to make " + tempFile + " executable");
@@ -187,7 +207,7 @@ public class SentryCliProvider {
       try {
         Files.move(tempFile, cli.toPath(), StandardCopyOption.ATOMIC_MOVE);
       } catch (FileAlreadyExistsException e) {
-        // Another build downloaded and verified the same file in the meantime.
+        // Another build unpacked and verified the same file in the meantime.
       }
     } finally {
       Files.deleteIfExists(tempFile);
@@ -195,9 +215,9 @@ public class SentryCliProvider {
     return cli;
   }
 
-  /** Writes the gunzipped download to {@code target} and returns the SHA-256 of the download. */
-  private static @NotNull String downloadAndUnzip(
-      final @NotNull URL url, final @NotNull Path target) throws IOException {
+  /** Writes the gunzipped {@code archive} to {@code target} and returns its SHA-256. */
+  private static @NotNull String unzip(final @NotNull File archive, final @NotNull Path target)
+      throws IOException {
     final @NotNull MessageDigest digest;
     try {
       digest = MessageDigest.getInstance("SHA-256");
@@ -205,25 +225,14 @@ public class SentryCliProvider {
       throw new IOException("SHA-256 is not available", e);
     }
 
-    final @NotNull HttpURLConnection connection = (HttpURLConnection) url.openConnection();
-    connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
-    connection.setReadTimeout(READ_TIMEOUT_MS);
-    try {
-      final int status = connection.getResponseCode();
-      if (status != HttpURLConnection.HTTP_OK) {
-        throw new IOException("Downloading " + url + " failed with HTTP status " + status);
+    try (final @NotNull DigestInputStream compressed =
+                new DigestInputStream(new FileInputStream(archive), digest);
+        final @NotNull InputStream binary = new GZIPInputStream(compressed)) {
+      Files.copy(binary, target, StandardCopyOption.REPLACE_EXISTING);
+      final byte[] rest = new byte[8192];
+      while (compressed.read(rest) != -1) {
+        // The hash has to cover any bytes after the gzip trailer too.
       }
-      try (final @NotNull DigestInputStream download =
-                  new DigestInputStream(connection.getInputStream(), digest);
-          final @NotNull InputStream binary = new GZIPInputStream(download)) {
-        Files.copy(binary, target, StandardCopyOption.REPLACE_EXISTING);
-        final byte[] rest = new byte[8192];
-        while (download.read(rest) != -1) {
-          // The hash has to cover any bytes after the gzip trailer too.
-        }
-      }
-    } finally {
-      connection.disconnect();
     }
 
     final @NotNull StringBuilder hex = new StringBuilder();

@@ -44,6 +44,7 @@ import org.apache.maven.model.Dependency;
 import org.apache.maven.model.Model;
 import org.apache.maven.project.DependencyResolutionException;
 import org.apache.maven.project.MavenProject;
+import org.eclipse.aether.RepositorySystem;
 import org.eclipse.aether.artifact.Artifact;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -72,6 +73,8 @@ public class SentryInstallerLifecycleParticipant extends AbstractMavenLifecycleP
 
   @Inject @NotNull ArtifactResolver resolver;
 
+  @Inject @NotNull RepositorySystem repositorySystem;
+
   private static final @NotNull org.slf4j.Logger logger =
       LoggerFactory.getLogger(SentryInstallerLifecycleParticipant.class);
 
@@ -80,7 +83,7 @@ public class SentryInstallerLifecycleParticipant extends AbstractMavenLifecycleP
       throws MavenExecutionException {
     for (final @NotNull MavenProject project : session.getProjects()) {
       final @NotNull PluginConfig pluginConfig = new ConfigParser().parseConfig(project);
-      SentryTelemetryService.getInstance().start(pluginConfig, project);
+      SentryTelemetryService.getInstance().start(pluginConfig, project, repositorySystem);
 
       if (pluginConfig.isSkipAutoInstall()) {
         logger.info(
